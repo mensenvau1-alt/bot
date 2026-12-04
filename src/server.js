@@ -119,10 +119,12 @@ function verifyInitData(initData) {
       fields.filter(([k]) => k !== "signature"), // exclude hash + signature
     ];
     let matched = false;
+    const computedPrefixes = [];
     for (const v of variants) {
       const dcs = v.slice().sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
         .map(([k, val]) => `${k}=${val}`).join("\n");
       const computed = crypto.createHmac("sha256", secret).update(dcs).digest("hex");
+      computedPrefixes.push(computed.slice(0, 12));
       if (computed.length === hash.length) {
         try {
           if (crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(hash))) { matched = true; break; }
@@ -130,8 +132,14 @@ function verifyInitData(initData) {
       }
     }
     if (!matched) {
-      console.warn("verifyInitData: hash_mismatch");
-      return { user: null, reason: "hash_mismatch" };
+      const keys = fields.map(([k]) => k).sort();
+      console.warn("verifyInitData: hash_mismatch", JSON.stringify({
+        keys, hasSignature: fields.some(([k]) => k === "signature"),
+        initDataLen: initData.length, authDate: Number(get("auth_date") || 0),
+        serverTime: Math.floor(Date.now() / 1000), hashPrefix: hash.slice(0, 12),
+        computedPrefixes,
+      }));
+      return { user: null, reason: "hash_mismatch", debug: { keys, hasSignature: fields.some(([k]) => k === "signature"), initDataLen: initData.length, authDate: Number(get("auth_date") || 0), serverTime: Math.floor(Date.now() / 1000), hashPrefix: hash.slice(0, 12), computedPrefixes } };
     }
 
     const get = (k) => fields.find(([kk]) => kk === k)?.[1];
@@ -168,7 +176,7 @@ function auth(req, res, next) {
     req.demo = true;
     return next();
   }
-  return res.status(401).json({ error: "invalid_init_data", reason });
+  return res.status(401).json({ error: "invalid_init_data", reason, debug: reason === "hash_mismatch" ? (verifyInitData(req.get("X-Telegram-Init-Data")).debug || null) : null });
 }
 
 /**

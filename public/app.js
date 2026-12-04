@@ -38,6 +38,7 @@ async function api(path, body = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error((data.error || `HTTP ${res.status}`) + (data.reason ? ": " + data.reason : ""));
+    if (data.debug) console.warn("initData debug:", data.debug);
     err.status = res.status;
     err.data = data;
     throw err;

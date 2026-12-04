@@ -37,7 +37,7 @@ async function api(path, body = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || `HTTP ${res.status}`);
+    const err = new Error((data.error || `HTTP ${res.status}`) + (data.reason ? ": " + data.reason : ""));
     err.status = res.status;
     err.data = data;
     throw err;

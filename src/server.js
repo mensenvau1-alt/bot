@@ -96,11 +96,12 @@ app.use(
 
 /** Validates Telegram WebApp initData and returns the user, or null. */
 function verifyInitData(initData) {
-  if (!initData || !BOT_TOKEN) return null;
+  if (!BOT_TOKEN) return { user: null, reason: "no_bot_token" };
+  if (!initData) return { user: null, reason: "empty_init_data" };
   try {
     const params = new URLSearchParams(initData);
     const hash = params.get("hash");
-    if (!hash) return null;
+    if (!hash) return { user: null, reason: "no_hash" };
     params.delete("hash");
     params.delete("signature");
     const dataCheckString = [...params.entries()]
@@ -111,23 +112,31 @@ function verifyInitData(initData) {
     const computed = crypto.createHmac("sha256", secret).update(dataCheckString).digest("hex");
     const a = Buffer.from(computed);
     const b = Buffer.from(hash);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      console.warn("verifyInitData: hash_mismatch (token mismatch or tampered data)");
+      return { user: null, reason: "hash_mismatch" };
+    }
 
     const authDate = Number(params.get("auth_date") || 0);
-    if (Date.now() / 1000 - authDate > 60 * 60 * 24) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (authDate <= 0 || nowSec - authDate > 60 * 60 * 24) {
+      console.warn("verifyInitData: expired", { authDate, nowSec });
+      return { user: null, reason: "expired_or_bad_auth_date" };
+    }
 
     const rawUser = params.get("user");
-    if (!rawUser) return null;
+    if (!rawUser) return { user: null, reason: "no_user" };
     const user = JSON.parse(rawUser);
-    if (!user?.id) return null;
-    return { id: Number(user.id), first_name: user.first_name, username: user.username, language_code: user.language_code };
-  } catch {
-    return null;
+    if (!user?.id) return { user: null, reason: "bad_user" };
+    return { user: { id: Number(user.id), first_name: user.first_name, username: user.username, language_code: user.language_code }, reason: "ok" };
+  } catch (err) {
+    console.warn("verifyInitData: exception", err?.message);
+    return { user: null, reason: "exception" };
   }
 }
 
 function auth(req, res, next) {
-  const user = verifyInitData(req.get("X-Telegram-Init-Data"));
+  const { user, reason } = verifyInitData(req.get("X-Telegram-Init-Data"));
   if (user) {
     touchUser(user);
     req.tgUser = user;
@@ -140,7 +149,7 @@ function auth(req, res, next) {
     req.demo = true;
     return next();
   }
-  return res.status(401).json({ error: "invalid_init_data" });
+  return res.status(401).json({ error: "invalid_init_data", reason });
 }
 
 /**

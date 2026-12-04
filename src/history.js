@@ -1,5 +1,9 @@
 import { getPool } from "./pg.js";
 
+function configured() {
+  return Boolean(process.env.DATABASE_URL?.trim());
+}
+
 /**
  * Watch history ("continue watching"), stored in Prisma Postgres.
  * Kept separate from the SQLite tally in db.js, which only feeds admin stats.
@@ -7,6 +11,7 @@ import { getPool } from "./pg.js";
 
 /** Saves one watched episode and returns the stored row. */
 export async function recordWatch(telegramId, titleId, episodeId) {
+  if (!configured()) return null;
   const { rows } = await getPool().query(
     "INSERT INTO watch_history (telegram_id, title_id, episode_id) VALUES ($1, $2, $3) " +
       "RETURNING id, title_id AS \"titleId\", episode_id AS \"episodeId\", created_at AS \"watchedAt\"",
@@ -17,6 +22,7 @@ export async function recordWatch(telegramId, titleId, episodeId) {
 
 /** Latest watched episode per title, newest first. */
 export async function recentWatches(telegramId, limit = 8) {
+  if (!configured()) return [];
   const { rows } = await getPool().query(
     "SELECT latest.\"titleId\", latest.\"episodeId\", latest.\"watchedAt\" FROM (" +
       "  SELECT DISTINCT ON (title_id) title_id AS \"titleId\", episode_id AS \"episodeId\", created_at AS \"watchedAt\"" +

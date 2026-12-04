@@ -1,6 +1,7 @@
 import { Bot, InlineKeyboard } from "grammy";
 import { PLANS, getPlan } from "./plans.js";
 import { grantPlan, getSubscription, stats, touchUser } from "./db.js";
+import { findTitle, saveTitle, saveEpisode } from "./content.js";
 
 const BOT_TOKEN = process.env.BOT_TOKEN?.trim();
 
@@ -50,6 +51,146 @@ function startText(name) {
     `⭐ Premium bilan barcha qismlar ochiladi\n` +
     `🎁 Yangi foydalanuvchilarga 3 kunlik bepul sinov\n\n` +
     `Pastdagi tugma orqali ilovani oching.`
+  );
+}
+
+const ADMIN_SET = new Set(
+  String(process.env.ADMIN_IDS || "")
+    .split(",")
+    .map((id) => Number(id.trim()))
+    .filter(Boolean)
+);
+
+function isAdminUser(userId) {
+  return ADMIN_SET.has(Number(userId));
+}
+
+function slugify(value) {
+  return String(value || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
+function parseCaption(caption) {
+  const out = {};
+  const lines = String(caption || "").split(/\r?\n/);
+  const free = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = line.match(/^([A-Za-z_]+)\s*[:=]\s*(.+)$/);
+    if (m) {
+      out[m[1].toLowerCase()] = m[2].trim();
+    } else {
+      free.push(line);
+    }
+  }
+  return { fields: out, free };
+}
+
+function pick(fields, free, keys, fallback = "") {
+  for (const k of keys) if (fields[k]) return fields[k];
+  return free.length ? free.shift() : fallback;
+}
+
+async function ingestVideo(ctx) {
+  const fromId = ctx.from?.id;
+  if (!isAdminUser(fromId)) {
+    await ctx.reply("⛔ Faqat adminlar video qo‘shishi mumkin. ADMIN_IDS ga Telegram ID qo‘shing.");
+    return;
+  }
+
+  const video = ctx.message?.video || ctx.message?.document;
+  if (!video?.file_id) {
+    await ctx.reply("Video topilmadi.");
+    return;
+  }
+
+  const caption = ctx.message?.caption || "";
+  const { fields, free } = parseCaption(caption);
+
+  let file;
+  try {
+    file = await ctx.api.getFile(video.file_id);
+  } catch (err) {
+    await ctx.reply("Fayl ma’lumotini olishda xatolik: " + (err?.message || err));
+    return;
+  }
+  if (!file?.file_path) {
+    await ctx.reply("Telegram fayl yo‘li topilmadi.");
+    return;
+  }
+  const videoUrl = `https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`;
+
+  const titleText = pick(fields, free, ["title", "nom", "name"], video.file_name || "Yangi kino");
+  const type = (fields.type || fields.tur || "kino").toLowerCase();
+  const allowedType = ["anime", "kino", "serial"].includes(type) ? type : "kino";
+  const titleId = slugify(fields.id || titleText);
+  if (!titleId) {
+    await ctx.reply("Nomdan ID yaratib bo‘lmadi.");
+    return;
+  }
+
+  const existing = findTitle(titleId);
+  if (!existing) {
+    const genres = (fields.genres || fields.janr || "")
+      .split(",")
+      .map((g) => g.trim())
+      .filter(Boolean);
+    try {
+      saveTitle({
+        id: titleId,
+        type: allowedType,
+        title: titleText,
+        original: fields.original || fields.asl || null,
+        year: fields.year || fields.yil || new Date().getFullYear(),
+        rating: fields.rating || 0,
+        age: fields.age || fields.yosh || "0+",
+        genres,
+        posterFrom: fields.posterfrom || fields.posterFrom || "#7c3aed",
+        posterTo: fields.posterto || fields.posterTo || "#db2777",
+        posterGlyph: fields.glyph || fields.belgi || "🎬",
+        slogan: fields.slogan || null,
+        description: fields.description || fields.tavsif || "",
+        featured: fields.featured === "1" || fields.featured === "true",
+        hidden: fields.hidden === "1" || fields.hidden === "true",
+      });
+    } catch (err) {
+      await ctx.reply("Sarlavha saqlashda xatolik: " + (err?.message || err));
+      return;
+    }
+  }
+
+  const number = Number(fields.episode || fields.qism || fields.number || 1) || 1;
+  const episodeName = fields.episodename || fields.qismnomi || fields.name || `${number}-qism`;
+  const premium = fields.premium === "1" || fields.premium === "true" || fields.premium === "ha";
+  const duration = fields.duration || fields.davomiylik || "";
+
+  try {
+    saveEpisode({
+      titleId,
+      id: fields.episodeid || `${titleId}-${number}`,
+      number,
+      name: episodeName,
+      video: videoUrl,
+      premium,
+      duration,
+    });
+  } catch (err) {
+    await ctx.reply("Qism saqlashda xatolik: " + (err?.message || err));
+    return;
+  }
+
+  const appUrl = WEBAPP_URL ? `\nMini App: ${WEBAPP_URL}` : "";
+  await ctx.reply(
+    `✅ Saqlandi\n\n` +
+      `Kontent: ${titleText} (${titleId})\n` +
+      `Qism: ${number} — ${episodeName}${premium ? " (premium)" : ""}\n` +
+      `Video: Telegram fayl${appUrl}`,
+    { parse_mode: "Markdown" }
   );
 }
 
@@ -124,6 +265,26 @@ export function attachHandlers(botInstance) {
     } catch (err) {
       console.error("payment grant failed", err);
       await ctx.reply("To'lov qabul qilindi, lekin obunani faollashtirishda xatolik. Iltimos, qo'llab-quvvatlashga yozing.");
+    }
+  });
+
+  botInstance.on("message:video", async (ctx) => {
+    try {
+      await ingestVideo(ctx);
+    } catch (err) {
+      console.error("ingest video failed", sanitizeError(err));
+      await ctx.reply("Xatolik: " + sanitizeError(err));
+    }
+  });
+
+  botInstance.on("message:document", async (ctx) => {
+    const mime = String(ctx.message?.document?.mime_type || "");
+    if (!mime.startsWith("video/")) return;
+    try {
+      await ingestVideo(ctx);
+    } catch (err) {
+      console.error("ingest document failed", sanitizeError(err));
+      await ctx.reply("Xatolik: " + sanitizeError(err));
     }
   });
 

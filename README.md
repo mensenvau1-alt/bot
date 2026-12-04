@@ -87,6 +87,25 @@ Profil → **Admin panel** (faqat `ADMIN_IDS` dagi foydalanuvchilar va demo foyd
 Yangi kontent **darhol** katalog va bosh sahifada ko'rinadi (baza: `titles`, `episodes`).
 `src/catalog.js` endi faqat birinchi ishga tushirishdagi seed ma'lumot.
 
+### Bot orqali video qo'shish (admin)
+
+`ADMIN_IDS` dagi foydalanuvchi botga video (yoki video fayl) yuborsa, u avtomatik
+baza ga saqlanadi. Caption'da ixtiyoriy maydonlar `kalit: qiymat` ko'rinishida:
+
+```
+Title: Film nomi
+type: kino
+year: 2024
+genres: drama, action
+episode: 1
+episodeName: 1-qism
+premium: ha
+```
+
+Caption bo'sh bo'lsa nom video fayl nomidan olinadi, tur default `kino`, qism `1`.
+Video Telegram serveridan olinadi (`https://api.telegram.org/file/bot...`) va
+proksi orqali strim qilinadi — token mijozga chiqmaydi.
+
 ## AI yordamchi
 
 `POST /api/ai/chat` — serverda ishlaydi, kalit brauzerga chiqmaydi.

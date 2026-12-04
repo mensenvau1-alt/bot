@@ -99,32 +99,51 @@ function verifyInitData(initData) {
   if (!BOT_TOKEN) return { user: null, reason: "no_bot_token" };
   if (!initData) return { user: null, reason: "empty_init_data" };
   try {
-    const params = new URLSearchParams(initData);
-    const hash = params.get("hash");
+    // Parse manually (not URLSearchParams) to match Telegram's canonical form:
+    // Telegram signs all fields EXCEPT "hash" (including "signature" if present).
+    const pairs = initData.split("&").map((p) => {
+      const i = p.indexOf("=");
+      if (i < 0) return [p, ""];
+      return [decodeURIComponent(p.slice(0, i)), decodeURIComponent(p.slice(i + 1).replace(/\+/g, " "))];
+    });
+    const hashEntry = pairs.find(([k]) => k === "hash");
+    const hash = hashEntry ? hashEntry[1] : null;
     if (!hash) return { user: null, reason: "no_hash" };
-    params.delete("hash");
-    params.delete("signature");
-    const dataCheckString = [...params.entries()]
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([k, v]) => `${k}=${v}`)
-      .join("\n");
+    const fields = pairs.filter(([k]) => k !== "hash");
     const secret = crypto.createHmac("sha256", "WebAppData").update(BOT_TOKEN).digest();
-    const computed = crypto.createHmac("sha256", secret).update(dataCheckString).digest("hex");
-    const a = Buffer.from(computed);
-    const b = Buffer.from(hash);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      console.warn("verifyInitData: hash_mismatch (token mismatch or tampered data)");
+    // Telegram's bot-side hash historically includes every field except "hash".
+    // Newer clients also send "signature"; some versions exclude it from the
+    // bot-side hash, others keep it. Try both to stay compatible.
+    const variants = [
+      fields,                                    // exclude hash only
+      fields.filter(([k]) => k !== "signature"), // exclude hash + signature
+    ];
+    let matched = false;
+    for (const v of variants) {
+      const dcs = v.slice().sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, val]) => `${k}=${val}`).join("\n");
+      const computed = crypto.createHmac("sha256", secret).update(dcs).digest("hex");
+      if (computed.length === hash.length) {
+        try {
+          if (crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(hash))) { matched = true; break; }
+        } catch {}
+      }
+    }
+    if (!matched) {
+      console.warn("verifyInitData: hash_mismatch");
       return { user: null, reason: "hash_mismatch" };
     }
 
-    const authDate = Number(params.get("auth_date") || 0);
+    const get = (k) => fields.find(([kk]) => kk === k)?.[1];
+    const authDate = Number(get("auth_date") || 0);
+
     const nowSec = Math.floor(Date.now() / 1000);
     if (authDate <= 0 || nowSec - authDate > 60 * 60 * 24) {
       console.warn("verifyInitData: expired", { authDate, nowSec });
       return { user: null, reason: "expired_or_bad_auth_date" };
     }
 
-    const rawUser = params.get("user");
+    const rawUser = get("user");
     if (!rawUser) return { user: null, reason: "no_user" };
     const user = JSON.parse(rawUser);
     if (!user?.id) return { user: null, reason: "bad_user" };

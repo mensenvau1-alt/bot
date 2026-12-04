@@ -1,0 +1,22 @@
+{
+  "name": "anikino-mini-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Telegram bot + Mini App for anime, movies and series with a monthly premium subscription paid with Telegram Stars",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "db:migrate": "node --env-file=.env scripts/db-migrate.mjs"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "grammy": "^1.30.0",
+    "pg": "8.23.1"
+  }
+}

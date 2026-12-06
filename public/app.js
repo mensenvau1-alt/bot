@@ -121,12 +121,14 @@ function renderHome() {
   const trending = [...catalog].sort((a, b) => b.rating - a.rating).slice(0, 6);
 
   $("#screen-home").innerHTML = `
-    ${heroItem ? featuredHero(heroItem) : ""}
-    ${rowSection("Davom etish", continueItems)}
-    ${rowSection("Trendda", trending)}
-    ${rowSection("Anime", catalog.filter((c) => c.type === "anime"), "Yapon uslubi")}
-    ${rowSection("Kino", catalog.filter((c) => c.type === "kino"))}
-    ${rowSection("Seriallar", catalog.filter((c) => c.type === "serial"))}
+    ${catalog.length ? `
+      ${heroItem ? featuredHero(heroItem) : ""}
+      ${rowSection("Davom etish", continueItems)}
+      ${rowSection("Trendda", trending)}
+      ${rowSection("Anime", catalog.filter((c) => c.type === "anime"), "Yapon uslubi")}
+      ${rowSection("Kino", catalog.filter((c) => c.type === "kino"))}
+      ${rowSection("Seriallar", catalog.filter((c) => c.type === "serial"))}
+    ` : `<div class="empty">Katalog hozircha bo'sh.<br />Admin panel → Kontent orqali yangi kontent qo'shing.</div>`}
     <p class="footnote">Barcha kontent litsenziyalangan demo materiallardan iborat. O'z katalog va CDN manzillaringizni qo'shib almashtiring.</p>
   `;
 }
@@ -402,7 +404,7 @@ async function playEpisode(titleId, episodeId) {
     $("#player").classList.remove("open");
     setLock(false);
     if (err.status === 402) openPaywall();
-    else toast("Xatolik yuz berdi. Qayta urinib ko'ring.");
+    else toast(err.message ? `Xatolik: ${err.message}` : "Xatolik yuz berdi. Qayta urinib ko'ring.");
   }
 }
 
@@ -912,7 +914,7 @@ function renderAdminForm() {
         <h3>${t ? "Kontentni tahrirlash" : "Yangi kontent"}</h3>
         <button type="button" class="icon-btn" data-admin="form:close" aria-label="Yopish">✕</button>
       </div>
-      <label>ID (URL) <input name="id" value="${esc(t?.id || "")}" ${t ? "readonly" : ""} placeholder="nurli-shahar" required /></label>
+      <label>ID (URL) <input name="id" value="${esc(t?.id || "")}" ${t ? "readonly" : ""} placeholder="Bo'sh qoldirsangiz nomdan olinadi" /></label>
       <div class="form-row">
         <label>Tur
           <select name="type">

@@ -306,14 +306,17 @@ function openDetail(titleId) {
   poster.textContent = item.poster.glyph || "🎬";
 
   const first = item.episodes[0];
-  $("#detail-actions").innerHTML = `
-    <button class="cta" data-play="${esc(item.id)}" data-episode="${esc(first?.id || "")}">
-      ${icons.play} ${first?.number > 0 ? "1-qismdan boshlash" : "Tomosha qilish"}
-    </button>`;
+  $("#detail-actions").innerHTML = first
+    ? `
+    <button class="cta" data-play="${esc(item.id)}" data-episode="${esc(first.id)}">
+      ${icons.play} ${first.number > 0 ? "1-qismdan boshlash" : "Tomosha qilish"}
+    </button>`
+    : `<p class="empty" style="padding:0">Hali qism qo'shilmagan.<br />Admin panel → Kontent → Tahrir orqali video qo'shing.</p>`;
 
   $("#detail-episodes").innerHTML = `
     <div class="section-head" style="padding-left:0"><h2>Qismlar</h2><span>${item.episodes.length} ta</span></div>
-    <div class="ep-list">
+    ${item.episodes.length
+      ? `<div class="ep-list">
       ${item.episodes
         .map(
           (e) => `
@@ -327,7 +330,8 @@ function openDetail(titleId) {
         </button>`
         )
         .join("")}
-    </div>`;
+    </div>`
+      : `<div class="empty">Bu kontentga hali qism qo'shilmagan.</div>`}`;
 
   $("#detail").classList.add("open");
   $("#detail").setAttribute("aria-hidden", "false");
@@ -356,6 +360,7 @@ function closeOverlays() {
 /* ---------------- Playback ---------------- */
 
 async function playEpisode(titleId, episodeId) {
+  if (!episodeId) return toast("Bu kontentga hali qism qo'shilmagan. Admin panel orqali qism qo'shing.");
   playEpisode._retried = false;
   try {
     const data = await api("/api/watch", { titleId, episodeId });
@@ -949,6 +954,7 @@ function renderAdminForm() {
       t
         ? `<div class="ep-manage">
             <h4>Qismlar (${t.episodes.length})</h4>
+            ${!t.episodes.length ? `<p class="empty" style="padding:0 0 8px">Kontent saqlandi. Endi quyidagi formadan kamida bitta qism (video URL) qo'shing.</p>` : ""}
             ${t.episodes
               .map(
                 (e) => `<div class="admin-row">
